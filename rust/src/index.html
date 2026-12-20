@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Wake-on-LAN</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { min-height:100vh; background: radial-gradient(1200px 600px at 20% 10%, #1b2a4a 0%, #0d1117 55%); color:#e6edf3; padding:24px; display:flex; justify-content:center; }
+  .wrap { width:100%; max-width:760px; }
+  .card { background:rgba(22,27,34,.92); border:1px solid #30363d; border-radius:16px; padding:28px; box-shadow:0 20px 60px rgba(0,0,0,.5); backdrop-filter:blur(8px); margin-bottom:16px; }
+  h1 { font-size:22px; color:#79c0ff; margin-bottom:4px; }
+  .sub { color:#8b949e; font-size:13px; margin-bottom:20px; }
+  label { font-size:12px; color:#8b949e; text-transform:uppercase; letter-spacing:.5px; display:block; margin-bottom:6px; }
+  input[type=text] { width:100%; padding:10px 12px; background:#0d1117; border:1px solid #30363d; border-radius:8px; color:#e6edf3; font-size:14px; font-family:Consolas,monospace; margin-bottom:12px; }
+  input[type=text]:focus { outline:none; border-color:#388bfd; }
+  .row2 { display:flex; gap:10px; } .row2 > div { flex:1; }
+  button.go { padding:12px 22px; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; color:#fff; background:linear-gradient(135deg,#1f6feb,#388bfd); transition:.15s; margin-right:8px; }
+  button.go:hover { background:linear-gradient(135deg,#388bfd,#58a6ff); }
+  button.ghost { padding:12px 18px; background:#21262d; border:1px solid #30363d; border-radius:10px; color:#c9d1d9; font-size:14px; cursor:pointer; }
+  button.ghost:hover { background:#30363d; }
+  .err { color:#f85149; font-size:14px; margin-top:10px; }
+  .ok-msg { color:#3fb950; font-size:14px; margin-top:10px; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; margin-top:14px; }
+  th { text-align:left; color:#8b949e; font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.5px; padding:8px 6px; border-bottom:1px solid #30363d; }
+  td { padding:8px 6px; border-bottom:1px solid #21262d; font-family:Consolas,monospace; }
+  td button { padding:5px 12px; font-size:12.5px; background:#21262d; border:1px solid #30363d; color:#c9d1d9; border-radius:7px; cursor:pointer; margin-right:6px; }
+  td button:hover { border-color:#58a6ff; color:#fff; }
+  .online { color:#3fb950; } .offline { color:#8b949e; }
+  .empty { color:#8b949e; font-size:14px; text-align:center; padding:20px; }
+</style></head><body>
+<div class="wrap">
+<div class="card">
+  <h1>Wake-on-LAN</h1>
+  <div class="sub">Разбудить компьютер по сети. Устройства сохраняются между запусками · всё локально (127.0.0.1)</div>
+  <div class="row2">
+    <div><label>Имя устройства</label><input type="text" id="name" placeholder="Домашний ПК"></div>
+    <div><label>MAC-адрес</label><input type="text" id="mac" placeholder="AA:BB:CC:DD:EE:FF"></div>
+  </div>
+  <button class="go" onclick="add()">Добавить</button>
+  <button class="ghost" onclick="checkAll()">Проверить всех</button>
+  <div class="err" id="err"></div>
+  <div class="ok-msg" id="okmsg"></div>
+</div>
+<div class="card" id="out"><div class="empty">Список пуст — добавьте первое устройство</div></div>
+</div>
+<script>
+async function list(){
+  const r = await (await fetch('/api/list')).json();
+  const box = document.getElementById('out');
+  if(!r.devices.length){ box.innerHTML = '<div class="empty">Список пуст — добавьте первое устройство</div>'; return; }
+  box.innerHTML = '<table><tr><th>Имя</th><th>MAC</th><th>Статус</th><th></th></tr>' + r.devices.map(d =>
+    `<tr><td>${d.name}</td><td>${d.mac}</td><td id="st-${d.mac.replace(/[^0-9A-Fa-f]/g,'')}" class="offline">—</td>` +
+    `<td><button onclick="wake('${d.mac}')">Разбудить</button>` +
+    `<button onclick="check('${d.mac}')">Пинг</button>` +
+    `<button onclick="remove_('${d.mac}')">Удалить</button></td></tr>`).join('') + '</table>';
+}
+async function add(){
+  const name = document.getElementById('name').value.trim();
+  const mac = document.getElementById('mac').value.trim();
+  const r = await (await fetch('/api/add', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name, mac})})).json();
+  document.getElementById('err').textContent = r.error || '';
+  if(!r.error){ document.getElementById('name').value=''; document.getElementById('mac').value=''; list(); }
+}
+async function remove_(mac){
+  await fetch('/api/remove', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mac})});
+  list();
+}
+async function wake(mac){
+  const r = await (await fetch('/api/wake', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mac})})).json();
+  document.getElementById('err').textContent = r.error || '';
+  document.getElementById('okmsg').textContent = r.error ? '' : `Magic-пакет отправлен (${r.bytes} байт)`;
+}
+async function check(mac){
+  const r = await (await fetch('/api/check', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mac})})).json();
+  const el = document.getElementById('st-' + mac.replace(/[^0-9A-Fa-f]/g,''));
+  if(el){ el.textContent = r.alive ? `в сети (${r.ms} мс)` : 'не отвечает'; el.className = r.alive ? 'online' : 'offline'; }
+}
+async function checkAll(){
+  const r = await (await fetch('/api/list')).json();
+  for(const d of r.devices){ check(d.mac); }
+}
+list();
+setInterval(()=>fetch('/api/heartbeat'), 3000);
+</script></body></html>
